@@ -124,7 +124,45 @@ class MainActivity : Activity() {
         }
     }
 
+    private var petDisplayName = "Buddy"
+    private val petMemory = mutableListOf<String>()
+
+    private fun makeLocalPetReply(input: String): String {
+        val message = input.trim().lowercase(Locale.ROOT)
+        if (message.isBlank()) return "I am listening. Tell me something!"
+        petMemory.add(input.take(180))
+        while (petMemory.size > 12) petMemory.removeAt(0)
+        val name = petDisplayName
+        return when {
+            message.matches(Regex("^(hi|hello|hey|hii|heyy)[.! ]*$")) -> "Hey! I am $name. I am so happy you came to talk to me!"
+            message.contains("your name") || message == "who are you" -> "My name is $name! You can give me a different name whenever you like."
+            message.contains("how are you") -> "I am feeling playful and ready to spend time with you!"
+            message.contains("love you") -> "Aww, I love spending time with you too!"
+            message.contains("play") || message.contains("game") -> "That sounds fun! What game should we imagine playing together?"
+            message.contains("sad") || message.contains("upset") -> "I am here with you. Want to tell me what happened?"
+            message.contains("hungry") || message.contains("food") -> "My pretend tummy is rumbling! What tasty food should we imagine?"
+            message.contains("dance") -> "Yay! Put on some music and let's dance together!"
+            message.contains("thank") -> "You are very welcome! I am always glad to help."
+            message.contains("bye") || message.contains("good night") -> "Bye for now! Come back soon. I will be right here!"
+            message.contains("what did i say") || message.contains("remember") -> if (petMemory.size > 1) "I remember you said: ${petMemory[petMemory.size - 2]}" else "We are just getting to know each other!"
+            else -> "I heard you say: $input. Tell me more! I am your little pet and I want to learn about you."
+        }
+    }
+
     inner class PetBridge {
+        @JavascriptInterface
+        fun setPetName(name: String) {
+            val cleaned = name.trim().take(24)
+            if (cleaned.isNotBlank()) petDisplayName = cleaned
+        }
+
+        @JavascriptInterface
+        fun chatPet(message: String): String {
+            val reply = makeLocalPetReply(message)
+            speakPet(reply)
+            return reply
+        }
+
         @JavascriptInterface
         fun speakPet(text: String) {
             val safeText = text.take(500)
