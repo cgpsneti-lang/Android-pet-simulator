@@ -61,6 +61,66 @@ object PetScanBrain {
             val bw = maxX - minX + 1
             val bh = maxY - minY + 1
             val regions = JSONArray()
+            val components = JSONArray()
+
+            // Find disconnected opaque pieces (for example, a detached tail or paw).
+            // This cannot split limbs that touch the torso, so results remain review-only.
+            val visited = Array(h) { BooleanArray(w) }
+            val queueX = IntArray(w * h)
+            val queueY = IntArray(w * h)
+            val found = mutableListOf<Triple<Int, Int, IntArray>>()
+            for (sy in minY..maxY) {
+                for (sx in minX..maxX) {
+                    if (visited[sy][sx] || android.graphics.Color.alpha(bitmap.getPixel(sx, sy)) <= 32) continue
+                    var head = 0
+                    var tail = 0
+                    queueX[tail] = sx
+                    queueY[tail] = sy
+                    tail++
+                    visited[sy][sx] = true
+                    var cMinX = sx
+                    var cMaxX = sx
+                    var cMinY = sy
+                    var cMaxY = sy
+                    var area = 0
+                    while (head < tail) {
+                        val px = queueX[head]
+                        val py = queueY[head]
+                        head++
+                        area++
+                        cMinX = minOf(cMinX, px)
+                        cMaxX = maxOf(cMaxX, px)
+                        cMinY = minOf(cMinY, py)
+                        cMaxY = maxOf(cMaxY, py)
+                        val nx = intArrayOf(px - 1, px + 1, px, px)
+                        val ny = intArrayOf(py, py, py - 1, py + 1)
+                        for (i in 0..3) {
+                            val ax = nx[i]
+                            val ay = ny[i]
+                            if (ax !in minX..maxX || ay !in minY..maxY || visited[ay][ax]) continue
+                            if (android.graphics.Color.alpha(bitmap.getPixel(ax, ay)) > 32) {
+                                visited[ay][ax] = true
+                                queueX[tail] = ax
+                                queueY[tail] = ay
+                                tail++
+                            } else visited[ay][ax] = true
+                        }
+                    }
+                    if (area >= maxOf(3, opaque / 500)) {
+                        found.add(Triple(area, found.size, intArrayOf(cMinX, cMinY, cMaxX + 1, cMaxY + 1)))
+                    }
+                }
+            }
+            found.sortedByDescending { it.first }.take(12).forEachIndexed { index, item ->
+                val rect = item.third
+                components.put(JSONObject()
+                    .put("id", index)
+                    .put("areaPixels", item.first)
+                    .put("x", rect[0].toDouble() / w)
+                    .put("y", rect[1].toDouble() / h)
+                    .put("width", (rect[2] - rect[0]).toDouble() / w)
+                    .put("height", (rect[3] - rect[1]).toDouble() / h))
+            }
 
             fun addRegion(label: String, left: Int, top: Int, right: Int, bottom: Int, confidence: Double) {
                 val l = left.coerceIn(minX, maxX)
@@ -99,12 +159,14 @@ object PetScanBrain {
             addRegion("right_side_appendage_review", maxOf(center, rightExtent), midTop, maxX + 1, midBottom, 0.10)
 
             return out.put("status", "needs_review")
-                .put("scanner", "PetScanBrain/offline-silhouette-v1")
+                .put("scanner", "PetScanBrain/offline-silhouette-v2")
                 .put("imageWidth", bounds.outWidth)
                 .put("imageHeight", bounds.outHeight)
                 .put("hasTransparency", bitmap.hasAlpha())
                 .put("regions", regions)
-                .put("message", "Silhouette scan complete. These are rough region suggestions, not verified hands or legs. Review and label the parts before animation.")
+                .put("disconnectedComponents", components)
+                .put("componentCount", found.size)
+                .put("message", "Silhouette scan complete. Disconnected pieces are listed separately; attached limbs cannot be reliably split by this offline scan. Review and label every part before animation.")
         } finally {
             bitmap.recycle()
         }
