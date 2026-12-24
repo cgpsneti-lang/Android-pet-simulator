@@ -154,6 +154,12 @@ class FloatingPetService : Service() {
                     val t = (now - phaseStart) / 1000f
                     image.pivotX = image.width / 2f
                     image.pivotY = image.height.toFloat()
+                    for (partIndex in 1 until image.childCount) {
+                        val part = image.getChildAt(partIndex)
+                        part.pivotX = image.width / 2f
+                        part.pivotY = image.height * 0.72f
+                        part.rotation = kotlin.math.sin(t * 9f + partIndex * 1.7f) * if (phase == 0) 24f else 10f
+                    }
                     when (phase) {
                         0 -> {
                             params.x += direction * dp(2)
