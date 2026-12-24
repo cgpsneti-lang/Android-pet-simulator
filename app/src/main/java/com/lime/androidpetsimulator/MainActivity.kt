@@ -226,6 +226,26 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
+        fun scanPetImage(dataUrl: String): String {
+            return try {
+                if (!dataUrl.startsWith("data:image/") || !dataUrl.contains(";base64,") || dataUrl.length > 12_000_000) {
+                    JSONObject().put("status", "error")
+                        .put("message", "Choose an image smaller than 8 MB.")
+                        .toString()
+                } else {
+                    val bytes = android.util.Base64.decode(
+                        dataUrl.substringAfter(";base64,"), android.util.Base64.DEFAULT
+                    )
+                    PetScanBrain.scan(bytes).toString()
+                }
+            } catch (_: Exception) {
+                JSONObject().put("status", "error")
+                    .put("message", "The pet image scan failed. Try a transparent PNG.")
+                    .toString()
+            }
+        }
+
+        @JavascriptInterface
         fun showPetDataUrl(dataUrl: String) {
             runOnUiThread {
                 if (!Settings.canDrawOverlays(this@MainActivity)) {
