@@ -3,6 +3,11 @@ package com.lime.androidpetsimulator
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.media.AudioManager
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.app.Service
 import android.content.Intent
 import android.graphics.Bitmap
@@ -28,6 +33,7 @@ class FloatingPetService : Service() {
 
     private lateinit var windowManager: WindowManager
     private var petView: ImageView? = null
+    private var menuView: LinearLayout? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var movement: Runnable? = null
 
@@ -64,6 +70,7 @@ class FloatingPetService : Service() {
     }
 
     private fun showOverlay(bitmap: Bitmap) {
+        menuView?.let { try { windowManager.removeView(it) } catch (_: Exception) {} }; menuView = null
         petView?.let { try { windowManager.removeView(it) } catch (_: Exception) {} }
         movement?.let { mainHandler.removeCallbacks(it) }
         val image = ImageView(this).apply {
@@ -142,15 +149,18 @@ class FloatingPetService : Service() {
         var downY = 0
         var touchX = 0f
         var touchY = 0f
+        var didMove = false
         image.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     dragging = true
                     downX = params.x; downY = params.y
                     touchX = event.rawX; touchY = event.rawY
+                    didMove = false
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    if (kotlin.math.abs(event.rawX - touchX) > dp(7) || kotlin.math.abs(event.rawY - touchY) > dp(7)) didMove = true
                     params.x = (downX + (event.rawX - touchX).toInt()).coerceIn(0,maxX)
                     params.y = (downY + (event.rawY - touchY).toInt()).coerceIn(0,maxY)
                     try { windowManager.updateViewLayout(image, params) } catch (_: Exception) {}
@@ -158,6 +168,7 @@ class FloatingPetService : Service() {
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     dragging = false
+                    if (!didMove && event.action == MotionEvent.ACTION_UP) toggleActionMenu(image, params)
                     phase = 0
                     phaseStart = android.os.SystemClock.uptimeMillis()
                     resumeAt = phaseStart + 1500L
@@ -167,6 +178,73 @@ class FloatingPetService : Service() {
             }
         }
         try { windowManager.addView(image, params); petView = image; mainHandler.post(animator) } catch (_: Exception) { stopSelf() }
+    }
+
+
+    private fun toggleActionMenu(image: ImageView, petParams: WindowManager.LayoutParams) {
+        menuView?.let {
+            try { windowManager.removeView(it) } catch (_: Exception) {}
+            menuView = null
+            return
+        }
+        val menu = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(25, 31, 29))
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(1), Color.rgb(95, 220, 135))
+            }
+        }
+        fun addAction(label: String, action: () -> Unit) {
+            val item = TextView(this).apply {
+                text = label
+                textSize = 14f
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                isClickable = true
+                setOnClickListener { action() }
+            }
+            menu.addView(item, LinearLayout.LayoutParams(dp(150), dp(44)))
+        }
+        addAction("Volume +") {
+            (getSystemService(AUDIO_SERVICE) as AudioManager).adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
+        }
+        addAction("Volume −") {
+            (getSystemService(AUDIO_SERVICE) as AudioManager).adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+        }
+        addAction("Chat with pet") { openPetApp("chat") }
+        addAction("Talk to pet") { openPetApp("talk") }
+        addAction("Close") {
+            menuView?.let { try { windowManager.removeView(it) } catch (_: Exception) {} }
+            menuView = null
+        }
+        val type = if (Build.VERSION.SDK_INT >= 26)
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
+        val menuParams = WindowManager.LayoutParams(
+            dp(170), WindowManager.LayoutParams.WRAP_CONTENT, type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = (petParams.x + dp(112)).coerceAtLeast(0)
+            y = petParams.y.coerceAtLeast(0)
+        }
+        try {
+            windowManager.addView(menu, menuParams)
+            menuView = menu
+        } catch (_: Exception) { menuView = null }
+    }
+
+    private fun openPetApp(action: String) {
+        val launch = packageManager.getLaunchIntentForPackage(packageName) ?: return
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        launch.putExtra("pet_action", action)
+        startActivity(launch)
+        menuView?.let { try { windowManager.removeView(it) } catch (_: Exception) {} }
+        menuView = null
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
@@ -181,6 +259,8 @@ class FloatingPetService : Service() {
     override fun onDestroy() {
         movement?.let { mainHandler.removeCallbacks(it) }
         movement = null
+        menuView?.let { try { windowManager.removeView(it) } catch (_: Exception) {} }
+        menuView = null
         petView?.let { try { windowManager.removeView(it) } catch (_: Exception) {} }
         petView = null
         stopForeground(STOP_FOREGROUND_REMOVE)
