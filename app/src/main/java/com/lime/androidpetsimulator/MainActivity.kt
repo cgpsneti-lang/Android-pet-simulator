@@ -254,7 +254,7 @@ class MainActivity : Activity() {
                     return@runOnUiThread
                 }
                 if (!dataUrl.startsWith("data:image/png") || !dataUrl.contains(";base64,") || dataUrl.length > 12_000_000) {
-                    Toast.makeText(this@MainActivity, "Use a transparent PNG character image smaller than 8 MB.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, "Use a PNG image smaller than 8 MB.", Toast.LENGTH_LONG).show()
                     return@runOnUiThread
                 }
                 try {
@@ -262,27 +262,38 @@ class MainActivity : Activity() {
                     val bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
                     val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                    val sample = maxOf(1, minOf(bounds.outWidth, bounds.outHeight) / 256)
-                    val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
-                    val checkBitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-                    val hasTransparentPixels = checkBitmap != null && checkBitmap.hasAlpha() &&
-                        (0 until checkBitmap.height step 4).any { y ->
-                            (0 until checkBitmap.width step 4).any { x ->
-                                android.graphics.Color.alpha(checkBitmap.getPixel(x, y)) < 245
+                    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IllegalArgumentException("Invalid image")
+                    var sampleSize = 1
+                    while (bounds.outWidth / sampleSize > 768 || bounds.outHeight / sampleSize > 768) sampleSize *= 2
+                    val decoded = android.graphics.BitmapFactory.decodeByteArray(
+                        bytes, 0, bytes.size,
+                        android.graphics.BitmapFactory.Options().apply { inSampleSize = sampleSize }
+                    ) ?: throw IllegalArgumentException("Image could not be decoded")
+                    val hasTransparentPixels = decoded.hasAlpha() &&
+                        (0 until decoded.height step 4).any { y ->
+                            (0 until decoded.width step 4).any { x ->
+                                android.graphics.Color.alpha(decoded.getPixel(x, y)) < 245
                             }
                         }
-                    checkBitmap?.recycle()
                     if (!hasTransparentPixels) {
-                        Toast.makeText(this@MainActivity, "Background detected. Remove the background and upload a transparent PNG.", Toast.LENGTH_LONG).show()
+                        decoded.recycle()
+                        Toast.makeText(this@MainActivity, "Please remove the background first, then show the pet.", Toast.LENGTH_LONG).show()
                         return@runOnUiThread
                     }
-                } catch (_: Exception) {
-                    Toast.makeText(this@MainActivity, "Could not analyse this image. Try a transparent PNG.", Toast.LENGTH_LONG).show()
-                    return@runOnUiThread
+                    // Pass a small cache-file path, not megabytes of base64 through Binder.
+                    val cached = java.io.File(cacheDir, "floating_pet.png")
+                    cached.outputStream().use {
+                        if (!decoded.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) {
+                            throw IllegalStateException("Could not save pet image")
+                        }
+                    }
+                    decoded.recycle()
+                    val serviceIntent = Intent(this@MainActivity, FloatingPetService::class.java)
+                        .putExtra(FloatingPetService.EXTRA_IMAGE_PATH, cached.absolutePath)
+                    if (Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent) else startService(serviceIntent)
+                } catch (e: Exception) {
+                    Toast.makeText(this@MainActivity, "Could not show this image. Try a smaller PNG.", Toast.LENGTH_LONG).show()
                 }
-                val intent = Intent(this@MainActivity, FloatingPetService::class.java)
-                    .putExtra(FloatingPetService.EXTRA_IMAGE_DATA, dataUrl)
-                startForegroundService(intent)
             }
         }
 
