@@ -11,12 +11,15 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.ValueCallback
+import android.speech.RecognizerIntent
 import android.widget.Toast
 
 class MainActivity : Activity() {
     private lateinit var webView: WebView
     private var uploadCallback: ValueCallback<Array<Uri>>? = null
     private val uploadRequestCode = 101
+    private val voiceRequestCode = 102
+    private var pendingPetAction: String? = null
     private val trustedHost = "headless-tahqjqfhdlv-cgpsneti-1408.wix-site-host.com"
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,7 +50,12 @@ class MainActivity : Activity() {
                 }
             }
         }
+        pendingPetAction = intent?.getStringExtra("pet_action")
         webView.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView, url: String) {
+                super.onPageFinished(view, url)
+                dispatchPendingPetAction()
+            }
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val uri = request.url
                 return uri.scheme != "https" || uri.host != trustedHost
@@ -60,10 +68,45 @@ class MainActivity : Activity() {
     @Deprecated("Uses the system image picker")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == uploadRequestCode) {
+        if (requestCode == voiceRequestCode) {
+            if (resultCode == RESULT_OK) {
+                val spoken = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
+                if (spoken.isNotBlank()) {
+                    val quoted = org.json.JSONObject.quote(spoken)
+                    webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('petVoiceInput',{detail:{text:$quoted}}));", null)
+                    Toast.makeText(this, "Heard: $spoken", Toast.LENGTH_LONG).show()
+                }
+            }
+        } else if (requestCode == uploadRequestCode) {
             val uris = if (resultCode == RESULT_OK) data?.data?.let { arrayOf(it) } else null
             uploadCallback?.onReceiveValue(uris)
             uploadCallback = null
+        }
+    }
+
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingPetAction = intent?.getStringExtra("pet_action")
+        dispatchPendingPetAction()
+    }
+
+    private fun dispatchPendingPetAction() {
+        val action = pendingPetAction ?: return
+        pendingPetAction = null
+        when (action) {
+            "chat" -> webView.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('petChatRequested'));", null
+            )
+            "talk" -> {
+                val voice = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_PROMPT, "Talk to your pet")
+                }
+                try { startActivityForResult(voice, voiceRequestCode) }
+                catch (_: Exception) { Toast.makeText(this, "Voice input is unavailable on this device", Toast.LENGTH_LONG).show() }
+            }
         }
     }
 
