@@ -12,6 +12,10 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.ValueCallback
 import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
+import java.util.Locale
+import org.json.JSONArray
+import org.json.JSONObject
 import android.widget.Toast
 
 class MainActivity : Activity() {
@@ -20,10 +24,12 @@ class MainActivity : Activity() {
     private val uploadRequestCode = 101
     private val voiceRequestCode = 102
     private var pendingPetAction: String? = null
+    private var petTts: TextToSpeech? = null
     private val trustedHost = "headless-tahqjqfhdlv-cgpsneti-1408.wix-site-host.com"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        petTts = TextToSpeech(this) { status -> if (status == TextToSpeech.SUCCESS) petTts?.language = Locale.getDefault() }
         webView = WebView(this)
         setContentView(webView)
         webView.settings.javaScriptEnabled = true
@@ -85,7 +91,7 @@ class MainActivity : Activity() {
     }
 
 
-    override fun onNewIntent(intent: Intent?) {
+    override fun onDestroy() {\n        petTts?.stop()\n        petTts?.shutdown()\n        petTts = null\n        super.onDestroy()\n    }\n\n    override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
         pendingPetAction = intent?.getStringExtra("pet_action")
@@ -111,6 +117,54 @@ class MainActivity : Activity() {
     }
 
     inner class PetBridge {
+        @JavascriptInterface
+        fun speakPet(text: String) {
+            val safeText = text.take(500)
+            runOnUiThread {
+                if (petTts == null) {
+                    petTts = TextToSpeech(this@MainActivity) { status ->
+                        if (status == TextToSpeech.SUCCESS) {
+                            petTts?.language = Locale.getDefault()
+                            petTts?.speak(safeText, TextToSpeech.QUEUE_FLUSH, null, "pet_reply")
+                        }
+                    }
+                } else petTts?.speak(safeText, TextToSpeech.QUEUE_FLUSH, null, "pet_reply")
+            }
+        }
+
+        @JavascriptInterface
+        fun getInstalledApps(): String {
+            val apps = JSONArray()
+            try {
+                val pm = packageManager
+                val installed = if (Build.VERSION.SDK_INT >= 33) {
+                    pm.getInstalledApplications(android.content.pm.PackageManager.ApplicationInfoFlags.of(0))
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getInstalledApplications(0)
+                }
+                installed.filter { pm.getLaunchIntentForPackage(it.packageName) != null }
+                    .sortedBy { pm.getApplicationLabel(it).toString().lowercase() }
+                    .forEach { info ->
+                        apps.put(JSONObject().apply {
+                            put("name", pm.getApplicationLabel(info).toString())
+                            put("packageName", info.packageName)
+                        })
+                    }
+            } catch (_: Exception) {}
+            return apps.toString()
+        }
+
+        @JavascriptInterface
+        fun launchPhoneApp(packageName: String): Boolean {
+            return try {
+                val launch = packageManager.getLaunchIntentForPackage(packageName) ?: return false
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(launch)
+                true
+            } catch (_: Exception) { false }
+        }
+
         @JavascriptInterface
         fun hasOverlayPermission(): Boolean = Settings.canDrawOverlays(this@MainActivity)
 
