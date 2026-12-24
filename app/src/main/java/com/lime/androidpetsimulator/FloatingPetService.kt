@@ -28,6 +28,7 @@ import android.widget.FrameLayout
 class FloatingPetService : Service() {
     companion object {
         const val EXTRA_IMAGE_DATA = "pet_image_data"
+        const val EXTRA_IMAGE_PATH = "pet_image_path"
         const val EXTRA_RIG_DATA = "pet_rig_data"
         private const val CHANNEL_ID = "floating_pet"
         private const val NOTIFICATION_ID = 42
@@ -60,8 +61,14 @@ class FloatingPetService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val rigData = intent?.getStringExtra(EXTRA_RIG_DATA)
+        val imagePath = intent?.getStringExtra(EXTRA_IMAGE_PATH)
         val dataUrl = intent?.getStringExtra(EXTRA_IMAGE_DATA)
-        if (!rigData.isNullOrBlank()) {
+        if (!imagePath.isNullOrBlank()) {
+            try {
+                val bitmap = BitmapFactory.decodeFile(imagePath)
+                if (bitmap != null) mainHandler.post { showOverlay(bitmap) } else stopSelf()
+            } catch (_: Exception) { stopSelf() }
+        } else if (!rigData.isNullOrBlank()) {
             try {
                 val rig = org.json.JSONObject(rigData)
                 val base = decodeImage(rig.getString("base")) ?: throw IllegalArgumentException()
@@ -132,57 +139,24 @@ class FloatingPetService : Service() {
         windowManager.defaultDisplay.getRealSize(screen)
         val maxX = (screen.x - params.width).coerceAtLeast(0)
         val maxY = (screen.y - params.height).coerceAtLeast(0)
-        var phase = 0
-        var phaseStart = android.os.SystemClock.uptimeMillis()
         var direction = 1
         var dragging = false
         var resumeAt = 0L
-        var anchorX = params.x
-        var anchorY = params.y
         val animator = object : Runnable {
             override fun run() {
                 if (petView !== image) return
                 val now = android.os.SystemClock.uptimeMillis()
                 if (!dragging && now >= resumeAt) {
-                    val elapsed = now - phaseStart
-                    if (elapsed > 4500L) {
-                        phase = (phase + 1) % 3
-                        phaseStart = now
-                        anchorX = params.x
-                        anchorY = params.y
+                    params.x += direction * dp(2)
+                    if (params.x >= maxX || params.x <= 0) {
+                        direction = -direction
+                        params.x = params.x.coerceIn(0, maxX)
                     }
-                    val t = (now - phaseStart) / 1000f
-                    image.pivotX = image.width / 2f
-                    image.pivotY = image.height.toFloat()
-                    for (partIndex in 1 until image.childCount) {
-                        val part = image.getChildAt(partIndex)
-                        part.pivotX = image.width / 2f
-                        part.pivotY = image.height * 0.72f
-                        part.rotation = kotlin.math.sin(t * 9f + partIndex * 1.7f) * if (phase == 0) 24f else 10f
-                    }
-                    when (phase) {
-                        0 -> {
-                            params.x += direction * dp(2)
-                            if (params.x >= maxX || params.x <= 0) direction = -direction
-                            params.x = params.x.coerceIn(0, maxX)
-                            image.scaleX = direction.toFloat()
-                            image.scaleY = 1f
-                            image.rotation = kotlin.math.sin(t * 12f) * 5f
-                        }
-                        1 -> {
-                            image.scaleX = 1f + kotlin.math.sin(t * 8f) * 0.12f
-                            image.scaleY = 1f - kotlin.math.sin(t * 8f) * 0.12f
-                            image.rotation = kotlin.math.sin(t * 5f) * 22f
-                            params.y = (anchorY + kotlin.math.sin(t * 8f) * dp(12)).toInt().coerceIn(0,maxY)
-                        }
-                        else -> {
-                            params.x = if (anchorX < maxX / 2) 0 else maxX
-                            params.y = (anchorY - t * dp(65)).toInt().coerceIn(0,maxY)
-                            image.scaleX = 1f
-                            image.scaleY = 1f
-                            image.rotation = if (params.x == 0) 8f else -8f
-                        }
-                    }
+                    // The pet travels across the screen as one complete image.
+                    // No limb rotation, body wobble, bouncing, or climbing.
+                    image.scaleX = 1f
+                    image.scaleY = 1f
+                    image.rotation = 0f
                     try { windowManager.updateViewLayout(image, params) } catch (_: Exception) {}
                 }
                 mainHandler.postDelayed(this, 33L)
@@ -213,9 +187,7 @@ class FloatingPetService : Service() {
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     dragging = false
                     if (!didMove && event.action == MotionEvent.ACTION_UP) toggleActionMenu(image, params)
-                    phase = 0
-                    phaseStart = android.os.SystemClock.uptimeMillis()
-                    resumeAt = phaseStart + 1500L
+                    resumeAt = android.os.SystemClock.uptimeMillis() + 300L
                     true
                 }
                 else -> true
