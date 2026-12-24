@@ -23,10 +23,12 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.WindowManager
 import android.widget.ImageView
+import android.widget.FrameLayout
 
 class FloatingPetService : Service() {
     companion object {
         const val EXTRA_IMAGE_DATA = "pet_image_data"
+        const val EXTRA_RIG_DATA = "pet_rig_data"
         private const val CHANNEL_ID = "floating_pet"
         private const val NOTIFICATION_ID = 42
     }
@@ -57,8 +59,21 @@ class FloatingPetService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val rigData = intent?.getStringExtra(EXTRA_RIG_DATA)
         val dataUrl = intent?.getStringExtra(EXTRA_IMAGE_DATA)
-        if (!dataUrl.isNullOrBlank()) {
+        if (!rigData.isNullOrBlank()) {
+            try {
+                val rig = org.json.JSONObject(rigData)
+                val base = decodeImage(rig.getString("base")) ?: throw IllegalArgumentException()
+                val parts = rig.optJSONArray("layers") ?: org.json.JSONArray()
+                val decoded = mutableListOf<Bitmap>()
+                for (i in 0 until parts.length()) {
+                    val part = parts.getJSONObject(i)
+                    decodeImage(part.getString("image"))?.let { decoded.add(it) }
+                }
+                mainHandler.post { showRigOverlay(base, decoded) }
+            } catch (_: Exception) { stopSelf() }
+        } else if (!dataUrl.isNullOrBlank()) {
             try {
                 val encoded = dataUrl.substringAfter(";base64,", "")
                 val bytes = Base64.decode(encoded, Base64.DEFAULT)
@@ -69,16 +84,39 @@ class FloatingPetService : Service() {
         return START_NOT_STICKY
     }
 
+    private fun decodeImage(dataUrl: String): Bitmap? {
+        val encoded = dataUrl.substringAfter(";base64,", "")
+        if (encoded.isBlank()) return null
+        val bytes = Base64.decode(encoded, Base64.DEFAULT)
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+    }
+
+    private fun showRigOverlay(base: Bitmap, parts: List<Bitmap>) {
+        val root = FrameLayout(this)
+        val baseImage = ImageView(this).apply { setImageBitmap(base); scaleType = ImageView.ScaleType.FIT_CENTER }
+        root.addView(baseImage, FrameLayout.LayoutParams(-1, -1))
+        parts.forEachIndexed { index, bitmap ->
+            val partView = ImageView(this).apply {
+                setImageBitmap(bitmap)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                tag = index
+            }
+            root.addView(partView, FrameLayout.LayoutParams(-1, -1))
+        }
+        showOverlay(root)
+    }
+
     private fun showOverlay(bitmap: Bitmap) {
+        val root = FrameLayout(this)
+        val image = ImageView(this).apply { setImageBitmap(bitmap); scaleType = ImageView.ScaleType.FIT_CENTER }
+        root.addView(image, FrameLayout.LayoutParams(-1, -1))
+        showOverlay(root)
+    }
+
+    private fun showOverlay(root: FrameLayout) {
         menuView?.let { try { windowManager.removeView(it) } catch (_: Exception) {} }; menuView = null
         petView?.let { try { windowManager.removeView(it) } catch (_: Exception) {} }
         movement?.let { mainHandler.removeCallbacks(it) }
-        val image = ImageView(this).apply {
-            setImageBitmap(bitmap)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            setBackgroundColor(android.graphics.Color.TRANSPARENT)
-            contentDescription = "Floating pet. Drag to move."
-        }
         val type = if (Build.VERSION.SDK_INT >= 26)
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
@@ -181,7 +219,7 @@ class FloatingPetService : Service() {
     }
 
 
-    private fun toggleActionMenu(image: ImageView, petParams: WindowManager.LayoutParams) {
+    private fun toggleActionMenu(image: FrameLayout, petParams: WindowManager.LayoutParams) {
         menuView?.let {
             try { windowManager.removeView(it) } catch (_: Exception) {}
             menuView = null
