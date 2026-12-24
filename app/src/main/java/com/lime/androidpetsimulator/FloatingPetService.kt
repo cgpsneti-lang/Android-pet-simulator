@@ -113,7 +113,7 @@ class FloatingPetService : Service() {
         showOverlay(root)
     }
 
-    private fun showOverlay(root: FrameLayout) {
+    private fun showOverlay(image: FrameLayout) {
         menuView?.let { try { windowManager.removeView(it) } catch (_: Exception) {} }; menuView = null
         petView?.let { try { windowManager.removeView(it) } catch (_: Exception) {} }
         movement?.let { mainHandler.removeCallbacks(it) }
