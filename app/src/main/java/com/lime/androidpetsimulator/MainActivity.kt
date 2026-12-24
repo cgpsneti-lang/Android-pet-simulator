@@ -133,8 +133,31 @@ class MainActivity : Activity() {
                     Toast.makeText(this@MainActivity, "Allow Display over other apps, then tap Show floating pet again.", Toast.LENGTH_LONG).show()
                     return@runOnUiThread
                 }
-                if (!dataUrl.startsWith("data:image/") || !dataUrl.contains(";base64,") || dataUrl.length > 12_000_000) {
-                    Toast.makeText(this@MainActivity, "Choose a valid image smaller than 8 MB.", Toast.LENGTH_SHORT).show()
+                if (!dataUrl.startsWith("data:image/png") || !dataUrl.contains(";base64,") || dataUrl.length > 12_000_000) {
+                    Toast.makeText(this@MainActivity, "Use a transparent PNG character image smaller than 8 MB.", Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                try {
+                    val encoded = dataUrl.substringAfter(";base64,")
+                    val bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
+                    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                    val sample = maxOf(1, minOf(bounds.outWidth, bounds.outHeight) / 256)
+                    val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+                    val checkBitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+                    val hasTransparentPixels = checkBitmap != null && checkBitmap.hasAlpha() &&
+                        (0 until checkBitmap.height step 4).any { y ->
+                            (0 until checkBitmap.width step 4).any { x ->
+                                android.graphics.Color.alpha(checkBitmap.getPixel(x, y)) < 245
+                            }
+                        }
+                    checkBitmap?.recycle()
+                    if (!hasTransparentPixels) {
+                        Toast.makeText(this@MainActivity, "Background detected. Remove the background and upload a transparent PNG.", Toast.LENGTH_LONG).show()
+                        return@runOnUiThread
+                    }
+                } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "Could not analyse this image. Try a transparent PNG.", Toast.LENGTH_LONG).show()
                     return@runOnUiThread
                 }
                 val intent = Intent(this@MainActivity, FloatingPetService::class.java)
