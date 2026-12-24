@@ -34,7 +34,7 @@ class FloatingPetService : Service() {
     }
 
     private lateinit var windowManager: WindowManager
-    private var petView: ImageView? = null
+    private var petView: FrameLayout? = null
     private var menuView: LinearLayout? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var movement: Runnable? = null
