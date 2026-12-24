@@ -287,6 +287,36 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
+        fun showPetRigJson(rigJson: String) {
+            runOnUiThread {
+                if (!Settings.canDrawOverlays(this@MainActivity)) {
+                    requestOverlayPermission()
+                    return@runOnUiThread
+                }
+                if (rigJson.length > 18_000_000) {
+                    Toast.makeText(this@MainActivity, "Pet rig is too large.", Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                try {
+                    val rig = JSONObject(rigJson)
+                    val base = rig.getString("base")
+                    if (!base.startsWith("data:image/png") || !base.contains(";base64,")) throw IllegalArgumentException()
+                    val layers = rig.optJSONArray("layers") ?: JSONArray()
+                    if (layers.length() > 12) throw IllegalArgumentException()
+                    for (i in 0 until layers.length()) {
+                        val layer = layers.getJSONObject(i)
+                        if (!layer.getString("image").startsWith("data:image/png")) throw IllegalArgumentException()
+                    }
+                    val service = Intent(this@MainActivity, FloatingPetService::class.java)
+                        .putExtra(FloatingPetService.EXTRA_RIG_DATA, rigJson)
+                    startForegroundService(service)
+                } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "Invalid pet rig. Export it again.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun hidePet() {
             stopService(Intent(this@MainActivity, FloatingPetService::class.java))
         }
