@@ -8,6 +8,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.PixelFormat
+import android.graphics.Point
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -28,6 +29,7 @@ class FloatingPetService : Service() {
     private lateinit var windowManager: WindowManager
     private var petView: ImageView? = null
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var movement: Runnable? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -63,6 +65,7 @@ class FloatingPetService : Service() {
 
     private fun showOverlay(bitmap: Bitmap) {
         petView?.let { try { windowManager.removeView(it) } catch (_: Exception) {} }
+        movement?.let { mainHandler.removeCallbacks(it) }
         val image = ImageView(this).apply {
             setImageBitmap(bitmap)
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -79,6 +82,62 @@ class FloatingPetService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.TOP or Gravity.START; x = dp(24); y = dp(180) }
 
+        val screen = Point()
+        @Suppress("DEPRECATION")
+        windowManager.defaultDisplay.getRealSize(screen)
+        val maxX = (screen.x - params.width).coerceAtLeast(0)
+        val maxY = (screen.y - params.height).coerceAtLeast(0)
+        var phase = 0
+        var phaseStart = android.os.SystemClock.uptimeMillis()
+        var direction = 1
+        var dragging = false
+        var resumeAt = 0L
+        var anchorX = params.x
+        var anchorY = params.y
+        val animator = object : Runnable {
+            override fun run() {
+                if (petView !== image) return
+                val now = android.os.SystemClock.uptimeMillis()
+                if (!dragging && now >= resumeAt) {
+                    val elapsed = now - phaseStart
+                    if (elapsed > 4500L) {
+                        phase = (phase + 1) % 3
+                        phaseStart = now
+                        anchorX = params.x
+                        anchorY = params.y
+                    }
+                    val t = (now - phaseStart) / 1000f
+                    image.pivotX = image.width / 2f
+                    image.pivotY = image.height.toFloat()
+                    when (phase) {
+                        0 -> {
+                            params.x += direction * dp(2)
+                            if (params.x >= maxX || params.x <= 0) direction = -direction
+                            params.x = params.x.coerceIn(0, maxX)
+                            image.scaleX = direction.toFloat()
+                            image.scaleY = 1f
+                            image.rotation = kotlin.math.sin(t * 12f) * 5f
+                        }
+                        1 -> {
+                            image.scaleX = 1f + kotlin.math.sin(t * 8f) * 0.12f
+                            image.scaleY = 1f - kotlin.math.sin(t * 8f) * 0.12f
+                            image.rotation = kotlin.math.sin(t * 5f) * 22f
+                            params.y = (anchorY + kotlin.math.sin(t * 8f) * dp(12)).toInt().coerceIn(0,maxY)
+                        }
+                        else -> {
+                            params.x = if (anchorX < maxX / 2) 0 else maxX
+                            params.y = (anchorY - t * dp(65)).toInt().coerceIn(0,maxY)
+                            image.scaleX = 1f
+                            image.scaleY = 1f
+                            image.rotation = if (params.x == 0) 8f else -8f
+                        }
+                    }
+                    try { windowManager.updateViewLayout(image, params) } catch (_: Exception) {}
+                }
+                mainHandler.postDelayed(this, 33L)
+            }
+        }
+        movement = animator
         var downX = 0
         var downY = 0
         var touchX = 0f
@@ -86,20 +145,28 @@ class FloatingPetService : Service() {
         image.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
+                    dragging = true
                     downX = params.x; downY = params.y
                     touchX = event.rawX; touchY = event.rawY
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    params.x = downX + (event.rawX - touchX).toInt()
-                    params.y = downY + (event.rawY - touchY).toInt()
+                    params.x = (downX + (event.rawX - touchX).toInt()).coerceIn(0,maxX)
+                    params.y = (downY + (event.rawY - touchY).toInt()).coerceIn(0,maxY)
                     try { windowManager.updateViewLayout(image, params) } catch (_: Exception) {}
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    dragging = false
+                    phase = 0
+                    phaseStart = android.os.SystemClock.uptimeMillis()
+                    resumeAt = phaseStart + 1500L
                     true
                 }
                 else -> true
             }
         }
-        try { windowManager.addView(image, params); petView = image } catch (_: Exception) { stopSelf() }
+        try { windowManager.addView(image, params); petView = image; mainHandler.post(animator) } catch (_: Exception) { stopSelf() }
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
@@ -112,6 +179,8 @@ class FloatingPetService : Service() {
     }
 
     override fun onDestroy() {
+        movement?.let { mainHandler.removeCallbacks(it) }
+        movement = null
         petView?.let { try { windowManager.removeView(it) } catch (_: Exception) {} }
         petView = null
         stopForeground(STOP_FOREGROUND_REMOVE)
