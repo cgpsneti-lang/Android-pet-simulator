@@ -10,10 +10,13 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.ValueCallback
 import android.widget.Toast
 
 class MainActivity : Activity() {
     private lateinit var webView: WebView
+    private var uploadCallback: ValueCallback<Array<Uri>>? = null
+    private val uploadRequestCode = 101
     private val trustedHost = "headless-tahqjqfhdlv-cgpsneti-1408.wix-site-host.com"
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -23,8 +26,27 @@ class MainActivity : Activity() {
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
         webView.settings.allowFileAccess = false
-        webView.settings.allowContentAccess = false
-        webView.webChromeClient = WebChromeClient()
+        webView.settings.allowContentAccess = true
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(webView: WebView, filePathCallback: ValueCallback<Array<Uri>>, fileChooserParams: FileChooserParams): Boolean {
+                uploadCallback?.onReceiveValue(null)
+                uploadCallback = filePathCallback
+                val picker = Intent(Intent.ACTION_GET_CONTENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "image/*"
+                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, false)
+                }
+                return try {
+                    startActivityForResult(Intent.createChooser(picker, "Choose pet image"), uploadRequestCode)
+                    true
+                } catch (e: Exception) {
+                    uploadCallback?.onReceiveValue(null)
+                    uploadCallback = null
+                    Toast.makeText(this@MainActivity, "No image picker available", Toast.LENGTH_SHORT).show()
+                    false
+                }
+            }
+        }
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val uri = request.url
@@ -33,6 +55,16 @@ class MainActivity : Activity() {
         }
         webView.addJavascriptInterface(PetBridge(), "AndroidPet")
         webView.loadUrl("https://$trustedHost")
+    }
+
+    @Deprecated("Uses the system image picker")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == uploadRequestCode) {
+            val uris = if (resultCode == RESULT_OK) data?.data?.let { arrayOf(it) } else null
+            uploadCallback?.onReceiveValue(uris)
+            uploadCallback = null
+        }
     }
 
     inner class PetBridge {
