@@ -92,7 +92,14 @@ class MainActivity : Activity() {
     }
 
 
-    override fun onDestroy() {\n        petTts?.stop()\n        petTts?.shutdown()\n        petTts = null\n        super.onDestroy()\n    }\n\n    override fun onNewIntent(intent: Intent?) {
+    override fun onDestroy() {
+        petTts?.stop()
+        petTts?.shutdown()
+        petTts = null
+        super.onDestroy()
+    }
+
+    override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
         pendingPetAction = intent?.getStringExtra("pet_action")
