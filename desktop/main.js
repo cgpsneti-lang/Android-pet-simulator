@@ -1,8 +1,10 @@
-const { app, BrowserWindow, ipcMain, dialog, screen } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog, screen, Tray, Menu } = require("electron");
 const path = require("path");
 const fs = require("fs/promises");
 
 let controlWindow = null;
+let tray = null;
+let quitting = false;
 let overlay = null;
 let moving = true;
 let direction = -1;
@@ -26,11 +28,10 @@ function createControlWindow() {
     backgroundColor: "#172338", webPreferences: webPreferences()
   });
   controlWindow.loadFile(path.join(__dirname, "index.html"));
-  controlWindow.on("closed", () => {
-    controlWindow = null;
-    closeOverlay();
-    app.quit();
+  controlWindow.on("close", event => {
+    if (!quitting) { event.preventDefault(); controlWindow.hide(); }
   });
+  controlWindow.on("closed", () => { controlWindow = null; });
 }
 
 function stopMovement() {
@@ -150,8 +151,22 @@ ipcMain.on("pet:overlay-ready", (event, error) => {
   current.resolveReady();
 });
 ipcMain.on("pet:toggle-movement", (event, value) => { requireControl(event); moving = !!value; });
-ipcMain.on("pet:quit", event => { requireControl(event); app.quit(); });
+ipcMain.on("pet:quit", event => { requireControl(event); controlWindow.hide(); });
 
-app.whenReady().then(createControlWindow);
+function exitApp() { quitting = true; app.quit(); }
+async function createTray() {
+  const icon = await app.getFileIcon(process.execPath, { size: "small" });
+  tray = new Tray(icon);
+  tray.setToolTip("Pet Simulator");
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: "Open controls", click: () => controlWindow.show() },
+    { label: "Hide pet", click: () => closeOverlay() },
+    { type: "separator" },
+    { label: "Exit Pet Simulator", click: exitApp }
+  ]));
+  tray.on("click", () => controlWindow.show());
+}
+
+app.whenReady().then(async () => { createControlWindow(); await createTray(); });
 app.on("window-all-closed", () => app.quit());
-app.on("before-quit", () => { closeOverlay(); });
+app.on("before-quit", () => { quitting = true; closeOverlay(); });
