@@ -23,16 +23,21 @@ function harness() {
     isDestroyed() { return !!this.destroyed; }
     destroy() { if (!this.destroyed) { this.destroyed=true; this.emit("closed"); }}
     setIgnoreMouseEvents(v) { this.clickThrough = v; }
+    hide() { this.visible = false; }
+    show() { this.visible = true; }
     setAlwaysOnTop() {}
     showInactive() { this.visible = true; }
     setPosition(x,y) { this.positions.push([x,y]); this.bounds.x=x; this.bounds.y=y; }
   }
   const app = new EventEmitter();
+  const trays = [];
+  class Tray extends EventEmitter { constructor(){super();trays.push(this);} setToolTip(){} setContextMenu(menu){this.menu=menu;} }
   app.whenReady=()=>Promise.resolve();
   app.quit=()=>{};
   app.getPath=()=>"/mock";
+  app.getFileIcon=async()=>({});
   const mock = {
-    app, BrowserWindow:Window,
+    app, BrowserWindow:Window, Tray, Menu:{buildFromTemplate:items=>items},
     ipcMain:{handle:(name,fn)=>handlers.set(name,fn),on:(name,fn)=>events.set(name,fn)},
     screen:{getDisplayMatching:()=>({workArea:area}),getPrimaryDisplay:()=>({workArea:area})},
     dialog:{showOpenDialog:async()=>({filePaths:["/mock/pet.png"]})}
@@ -40,12 +45,12 @@ function harness() {
   const fakeFs = {writeFile:async()=>{}, stat:async()=>({size:4}),readFile:async()=>Buffer.from([1,2,3,4])};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,"main.js"),"utf8"),{
     require:(name)=> name==="electron"?mock:name==="fs/promises"?fakeFs:require(name),
-    __dirname, Buffer,
+    __dirname, Buffer, process,
     setInterval:(fn)=>{const id=++nextTimer;timers.set(id,fn);return id;},
     clearInterval:(id)=>timers.delete(id),setTimeout,clearTimeout
   });
   return {
-    windows, timers, app,
+    windows, timers, app, trays,
     invoke:(name,win,...args)=>handlers.get(name)({sender:win.webContents},...args),
     send:(name,win,...args)=>events.get(name)({sender:win.webContents},...args),
     tick:()=>[...timers.values()].forEach(fn=>fn())
@@ -109,4 +114,15 @@ test("image decoding failure prevents the overlay from showing",async()=>{
   await assert.rejects(show,/decode/);
   assert.equal(pet.destroyed,true);
   assert.equal(h.timers.size,0);
+});
+
+test("closing controls keeps the pet moving",async()=>{
+  const h=harness(); await Promise.resolve(); await Promise.resolve();
+  const control=h.windows[0];
+  const show=h.invoke("pet:show",control,png,true);
+  const pet=h.windows[1]; h.send("pet:overlay-ready",pet,false); await show;
+  let prevented=false; control.emit("close",{preventDefault:()=>{prevented=true;}});
+  assert.equal(prevented,true); assert.equal(control.visible,false);
+  h.tick(); assert.equal(pet.positions.length,1); assert.equal(pet.destroyed,undefined);
+  assert.equal(h.trays.length,1); h.trays[0].emit("click"); assert.equal(control.visible,true);
 });
