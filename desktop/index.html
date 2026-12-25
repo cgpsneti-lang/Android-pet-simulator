@@ -20,7 +20,7 @@
 </head>
 <body>
 <div class="shell">
-  <div class="top"><span>🐾 Pet Simulator</span><button id="quit" title="Exit">✕</button></div>
+  <div class="top"><span>🐾 Pet Simulator</span><button id="quit" title="Hide controls">✕</button></div>
   <div class="stage">
     <img id="pet" alt="Your pet" hidden>
     <div id="empty" class="empty">Your desktop pet is waiting!<br>Choose an image to bring it to life.</div>
@@ -83,7 +83,7 @@ show.addEventListener("click",()=>run(async()=>{
   shown=false;
   await window.petDesktop.showPet(selected,moving);
   shown=true;
-  hint.textContent="Your pet is on the desktop. This window stays still.";
+  hint.textContent="Your pet is on the desktop. Close these controls and it will keep roaming. Use the system tray to exit.";
 }));
 hide.addEventListener("click",()=>run(async()=>{
   await window.petDesktop.hidePet();
