@@ -1,6 +1,6 @@
 {
   "name": "pet-simulator-desktop",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Pet Simulator floating desktop companion",
   "main": "main.js",
   "scripts": {
