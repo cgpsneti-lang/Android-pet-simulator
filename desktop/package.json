@@ -1,11 +1,12 @@
 {
   "name": "pet-simulator-desktop",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Pet Simulator floating desktop companion",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "build:win": "electron-builder --win nsis"
+    "build:win": "electron-builder --win nsis",
+    "test": "node --test main.test.js"
   },
   "devDependencies": {
     "electron": "^35.0.0",
@@ -21,7 +22,8 @@
       "main.js",
       "preload.js",
       "index.html",
-      "package.json"
+      "package.json",
+      "pet.html"
     ],
     "win": {
       "target": [

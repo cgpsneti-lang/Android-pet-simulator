@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Pet Simulator</title>
 <style>
-*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent;font-family:Segoe UI,Arial,sans-serif;color:#fff}
-.shell{height:100%;display:flex;flex-direction:column;justify-content:space-between;padding:12px;background:linear-gradient(160deg,rgba(19,24,42,.93),rgba(25,37,56,.78));border:1px solid rgba(255,255,255,.18);border-radius:24px;box-shadow:0 16px 48px rgba(0,0,0,.28)}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#172338;font-family:Segoe UI,Arial,sans-serif;color:#fff}
+.shell{height:100%;display:flex;flex-direction:column;justify-content:space-between;padding:12px;background:linear-gradient(160deg,rgba(19,24,42,.93),rgba(25,37,56,.78));border:1px solid rgba(255,255,255,.18);border-radius:0}
 .top{display:flex;align-items:center;justify-content:space-between;font-weight:700;letter-spacing:.2px;-webkit-app-region:drag}
 .top button,.actions button{ -webkit-app-region:no-drag;border:0;border-radius:12px;padding:9px 12px;background:rgba(255,255,255,.13);color:white;font-weight:600;cursor:pointer}
 .top button:hover,.actions button:hover{background:rgba(255,255,255,.24)}
@@ -15,7 +15,7 @@
 .empty{color:#d6deed;text-align:center;line-height:1.5;padding:20px}
 .actions{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
 .actions button.primary{background:#37a5a0}
-.hint{text-align:center;font-size:11px;color:#b9c5d7;margin-top:8px}
+.hint{text-align:center;font-size:12px;color:#b9c5d7;margin-top:10px;min-height:30px}button:disabled{opacity:.45;cursor:default}[hidden]{display:none!important}
 </style>
 </head>
 <body>
@@ -28,22 +28,74 @@
   <div>
     <div class="actions">
       <button class="primary" id="upload">＋ Choose Pet</button>
-      <button id="move">Pause Movement</button>
+      <button id="show" disabled>Show Pet</button>
+      <button id="hide" disabled>Hide Pet</button>
+      <button id="move" disabled>Pause Movement</button>
     </div>
-    <div class="hint">Your pet wanders across the desktop. Drag the window to reposition it.</div>
+    <div id="hint" class="hint" role="status">Choose an image, then click Show Pet.</div>
   </div>
 </div>
 <script>
 const pet=document.getElementById("pet");
 const empty=document.getElementById("empty");
 const upload=document.getElementById("upload");
+const show=document.getElementById("show");
+const hide=document.getElementById("hide");
 const move=document.getElementById("move");
-let moving=true;
-const saved=localStorage.getItem("pet-image");
-function showImage(data){pet.src=data;pet.hidden=false;empty.hidden=true;localStorage.setItem("pet-image",data);}
-if(saved) showImage(saved);
-upload.addEventListener("click",async()=>{try{const data=await window.petDesktop.chooseImage();if(data)showImage(data);}catch(e){alert("Could not load that image. Please try a PNG, JPG, WEBP or GIF.");}});
-move.addEventListener("click",()=>{moving=!moving;window.petDesktop.setMovement(moving);move.textContent=moving?"Pause Movement":"Resume Movement";});
+const hint=document.getElementById("hint");
+let selected=null, shown=false, moving=true, busy=false;
+function refresh(){
+  upload.disabled=busy;
+  show.disabled=busy||!selected;
+  hide.disabled=busy||!shown;
+  move.disabled=busy||!shown;
+  move.textContent=moving?"Pause Movement":"Resume Movement";
+}
+async function selectImage(data){
+  const image=new Image();
+  image.src=data;
+  await image.decode();
+  selected=data;
+  pet.src=data;
+  pet.hidden=false;
+  empty.hidden=true;
+}
+async function run(action){
+  if(busy)return;
+  busy=true;refresh();
+  try{await action();}
+  catch(error){hint.textContent=(error && error.message)||"Could not load the pet. Try another image.";}
+  finally{busy=false;refresh();}
+}
+run(async()=>{
+  const saved=await window.petDesktop.getSaved()||localStorage.getItem("pet-image");
+  if(saved){
+    try{await selectImage(saved);hint.textContent="Saved pet selected. Click Show Pet.";}
+    catch{hint.textContent="Choose an image, then click Show Pet.";}
+  }
+});
+upload.addEventListener("click",()=>run(async()=>{
+  const data=await window.petDesktop.chooseImage();
+  if(data){await selectImage(data);hint.textContent="Pet selected. Click Show Pet to display it.";}
+}));
+show.addEventListener("click",()=>run(async()=>{
+  if(!selected)return;
+  shown=false;
+  await window.petDesktop.showPet(selected,moving);
+  shown=true;
+  hint.textContent="Your pet is on the desktop. This window stays still.";
+}));
+hide.addEventListener("click",()=>run(async()=>{
+  await window.petDesktop.hidePet();
+  shown=false;
+  hint.textContent="Pet hidden. Click Show Pet to bring it back.";
+}));
+move.addEventListener("click",()=>{
+  moving=!moving;
+  window.petDesktop.setMovement(moving);
+  hint.textContent=moving?"Pet movement resumed.":"Pet movement paused.";
+  refresh();
+});
 document.getElementById("quit").addEventListener("click",()=>window.petDesktop.quit());
 </script>
 </body>
